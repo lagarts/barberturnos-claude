@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Barber Turnos</title>
+<meta name="theme-color" content="#120d0a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='11' y='2' width='10' height='28' rx='5' fill='%23fff'/%3E%3Cpath d='M11 9l10-4v5L11 14zM11 18l10-4v5l-10 5z' fill='%23dc5a4d'/%3E%3Cpath d='M11 13l10-4v3L11 16zM11 22l10-4v3l-10 4z' fill='%236f95e0'/%3E%3C/svg%3E">
+<meta name="description" content="Barber Turnos: caja diaria, agenda de turnos y link de reservas para barberías.">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=Bevan&display=swap">
+<style>:root{padding-block:env(safe-area-inset-top,0px) env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}</style>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- AUTENTICACIÓN -->
+  <section id="v-boot" class="view boot"><div class="brand"><span class="pole" aria-hidden="true"></span>Barber Turnos</div><p class="fine">Cargando…</p></section>
+
+  <section id="v-auth" class="view" hidden>
+    <header class="auth-hero">
+      <img src="img/hero.jpg" alt="Salón de una barbería con tres sillones frente a espejos iluminados">
+      <div class="wrap">
+        <div class="brand"><span class="pole" aria-hidden="true"></span>Barber Turnos<small class="brand-sub">software</small></div>
+        <p>La caja de tu barbería, sillón por sillón.</p>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="auth-card">
+        <div class="tabs" role="tablist" aria-label="Acceso">
+          <button class="tab" role="tab" id="tab-login" aria-selected="true" aria-controls="form-login">Ingresar</button>
+          <button class="tab" role="tab" id="tab-reg" aria-selected="false" aria-controls="form-reg">Crear cuenta</button>
+        </div>
+
+        <form id="form-login" class="form" novalidate autocomplete="on">
+          <div class="field"><label class="label" for="li-email">Email</label>
+            <input id="li-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="dueno@mibarberia.com"></div>
+          <div class="field"><label class="label" for="li-pass">Contraseña</label>
+            <input id="li-pass" name="password" type="password" autocomplete="current-password" placeholder="Tu contraseña"></div>
+          <p class="err" id="li-err" role="alert"></p>
+          <button class="btn btn-gold btn-block" type="submit">Ingresar</button>
+          <button class="link-btn" id="li-forgot" type="button">¿Olvidaste tu contraseña?</button>
+        </form>
+
+        <form id="form-reg" class="form" novalidate autocomplete="on" hidden>
+          <div class="field"><label class="label" for="rg-shop">Nombre de la barbería</label>
+            <input id="rg-shop" name="shop" type="text" autocomplete="organization" placeholder="La Navaja"></div>
+          <div class="field"><label class="label" for="rg-owner">Tu nombre</label>
+            <input id="rg-owner" name="owner" type="text" autocomplete="name" placeholder="Nombre y apellido"></div>
+          <div class="field"><label class="label" for="rg-email">Email</label>
+            <input id="rg-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="dueno@mibarberia.com"></div>
+          <div class="field"><label class="label" for="rg-pass">Contraseña</label>
+            <input id="rg-pass" name="password" type="password" autocomplete="new-password" placeholder="Mínimo 6 caracteres"></div>
+          <p class="err" id="rg-err" role="alert"></p>
+          <button class="btn btn-gold btn-block" type="submit">Crear mi cuenta</button>
+        </form>
+
+        <div class="divider">o</div>
+        <button class="btn btn-ghost btn-block" id="btn-demo" type="button">Probar con datos de ejemplo</button>
+        <p class="fine">La demo trae tres barberos con cortes ya cargados para que veas cómo funciona la caja.</p>
+      </div>
+    </main>
+  </section>
+
+  <!-- SALÓN -->
+  <section id="v-salon" class="view" data-section="salon" hidden>
+    <header class="topbar">
+      <div class="wrap">
+        <div class="who"><span class="label js-date"></span><h1 class="js-shop"></h1></div>
+        <button class="btn btn-ghost btn-sm js-out" type="button">Salir</button>
+      </div>
+      <div class="wrap nav-wrap"><nav class="seg" data-nav aria-label="Secciones"></nav></div>
+    </header>
+    <div class="wrap">
+      <div class="stats" aria-label="Caja del día de toda la barbería">
+        <div class="stat main"><span class="label">Caja hoy</span><b class="num" id="st-total">$0</b></div>
+        <div class="stat"><span class="label">Cortes</span><b class="num" id="st-count">0</b></div>
+        <div class="stat"><span class="label">Promedio</span><b class="num" id="st-avg">$0</b></div>
+      </div>
+    </div>
+
+    <div id="slot-salon">
+      <div id="stageblock">
+        <div class="stage-wrap" id="stagewrap">
+        <button class="car-btn prev" id="car-prev" type="button" aria-label="Ver sillón anterior" hidden>‹</button>
+        <button class="car-btn next" id="car-next" type="button" aria-label="Ver sillón siguiente" hidden>›</button>
+        <div class="stage-scroll" id="scroller">
+          <div class="stage" id="stage">
+            <img id="stage-img" src="img/hero.jpg" alt="Salón de la barbería con sus sillones">
+            <div class="dim"></div><div class="beam"></div><div class="glow"></div>
+            <div class="cue-row" id="cue"><span class="cue">Tocá un sillón</span></div>
+          </div>
+        </div>
+        </div>
+        <div class="wrap">
+          <div class="pick" aria-live="polite">
+            <div class="chips" id="chips" role="group" aria-label="Barberos"></div>
+            <div class="card" id="pick"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="wrap salon-foot">
+      <div class="linkcard card" data-link></div>
+      <p class="demo-note" id="demo-note" hidden>Estás viendo datos de ejemplo.</p>
+    </div>
+  </section>
+
+  <!-- AGENDA -->
+  <section id="v-agenda" class="view" data-section="agenda" hidden>
+    <header class="topbar">
+      <div class="wrap">
+        <div class="who"><span class="label js-date"></span><h1 class="js-shop"></h1></div>
+        <button class="btn btn-ghost btn-sm js-out" type="button">Salir</button>
+      </div>
+      <div class="wrap nav-wrap"><nav class="seg" data-nav aria-label="Secciones"></nav></div>
+    </header>
+    <div class="wrap">
+      <div class="daynav">
+        <button class="btn" id="ag-prev" type="button" aria-label="Día anterior">‹</button>
+        <div class="day"><b id="ag-name"></b><span id="ag-full"></span></div>
+        <button class="btn" id="ag-next" type="button" aria-label="Día siguiente">›</button>
+      </div>
+      <div class="chips" id="ag-chips" role="group" aria-label="Filtrar por barbero"></div>
+      <div class="sec-title"><h3 class="label">Turnos</h3><span class="label num" id="ag-n"></span></div>
+      <ul class="cuts" id="ag-list"></ul>
+      <div class="linkcard card" data-link style="margin-top:24px"></div>
+      <div class="pad-end"></div>
+    </div>
+    <div class="dock"><button class="btn btn-gold btn-block" id="btn-newappt" type="button">+ Nuevo turno</button></div>
+  </section>
+
+  <!-- PANEL DE BARBEROS -->
+  <section id="v-panel" class="view" data-section="panel" hidden>
+    <header class="topbar">
+      <div class="wrap">
+        <div class="who"><span class="label js-date"></span><h1 class="js-shop"></h1></div>
+        <button class="btn btn-ghost btn-sm js-out" type="button">Salir</button>
+      </div>
+      <div class="wrap nav-wrap"><nav class="seg" data-nav aria-label="Secciones"></nav></div>
+    </header>
+    <div class="wrap"><div class="stack" id="pn-body"></div></div>
+  </section>
+
+  <!-- REPORTE -->
+  <section id="v-report" class="view" data-section="report" hidden>
+    <header class="topbar">
+      <div class="wrap">
+        <div class="who"><span class="label js-date"></span><h1 class="js-shop"></h1></div>
+        <button class="btn btn-ghost btn-sm js-out" type="button">Salir</button>
+      </div>
+      <div class="wrap nav-wrap"><nav class="seg" data-nav aria-label="Secciones"></nav></div>
+    </header>
+    <div class="wrap"><div class="stack" id="rp-body"></div></div>
+  </section>
+
+  <!-- CONFIGURACIÓN -->
+  <section id="v-config" class="view" data-section="config" hidden>
+    <header class="topbar">
+      <div class="wrap">
+        <div class="who"><span class="label js-date"></span><h1 class="js-shop"></h1></div>
+        <button class="btn btn-ghost btn-sm js-out" type="button">Salir</button>
+      </div>
+      <div class="wrap nav-wrap"><nav class="seg" data-nav aria-label="Secciones"></nav></div>
+    </header>
+    <div class="wrap"><div class="stack" id="cf-body"></div></div>
+  </section>
+
+  <!-- RESERVA DEL CLIENTE -->
+  <section id="v-book" class="view" hidden>
+    <header class="topbar">
+      <div class="wrap">
+        <div class="who"><span class="label">Sacá tu turno</span><h1 id="bk-shop"></h1></div>
+        <button class="btn btn-ghost btn-sm" id="bk-back" type="button" hidden>Volver al panel</button>
+      </div>
+    </header>
+    <div class="wrap" id="bk-missing" hidden>
+      <div class="card bk-flow-card"><h2 class="title" id="bk-miss-t">No encontramos esta barbería</h2><p class="pick-empty" id="bk-miss-p">Revisá que el link esté completo o pedile uno nuevo a la barbería.</p></div>
+    </div>
+    <div id="bk-main">
+      <div id="slot-book"></div>
+      <div class="wrap bk-flow">
+        <section class="card" id="bk-form-wrap" hidden>
+          <div class="bk-head"><h2 class="title" id="bk-title"></h2><button class="link" id="bk-change" type="button">Cambiar barbero</button></div>
+          <div id="bk-form"></div>
+        </section>
+        <section class="card" id="bk-done" hidden></section>
+        <p class="fine powered">Turnos online con Barber Turnos <span class="sw">· software</span></p>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- CAJA DE UN BARBERO -->
+  <section id="v-barber" class="view" hidden>
+    <header class="topbar">
+      <div class="wrap">
+        <button class="back" id="btn-back" type="button" aria-label="Volver al salón"><span aria-hidden="true">‹</span> Salón</button>
+        <span class="label" id="bb-shop" style="text-align:right;min-width:0;overflow-wrap:anywhere"></span>
+      </div>
+    </header>
+    <div class="wrap">
+      <div class="bhead" id="bb-head"></div>
+      <div class="daynav">
+        <button class="btn" id="d-prev" type="button" aria-label="Día anterior">‹</button>
+        <div class="day"><b id="d-name"></b><span id="d-full"></span></div>
+        <button class="btn" id="d-next" type="button" aria-label="Día siguiente">›</button>
+      </div>
+      <div class="card total" id="bb-total"></div>
+      <div class="sec-title"><h3 class="label">Cortes del día</h3><span class="label num" id="bb-n"></span></div>
+      <ul class="cuts" id="bb-list"></ul>
+      <div class="pad-end"></div>
+    </div>
+    <div class="dock" id="dock"><button class="btn btn-gold btn-block" id="btn-add" type="button">+ Registrar corte</button></div>
+  </section>
+
+  <div class="backdrop" id="sheet-bg" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-title">
+      <h3 id="sh-title">Registrar corte</h3>
+      <form id="form-cut" class="form" novalidate>
+        <div class="field"><span class="label" id="lb-serv">Servicio</span>
+          <div class="opts" id="opt-serv" role="radiogroup" aria-labelledby="lb-serv"></div></div>
+        <div class="field"><label class="label" for="ct-price">Precio cobrado</label>
+          <input id="ct-price" type="number" inputmode="numeric" min="0" step="100"></div>
+        <div class="field"><span class="label" id="lb-meth">Forma de pago</span>
+          <div class="opts" id="opt-meth" role="radiogroup" aria-labelledby="lb-meth"></div></div>
+        <div class="field"><label class="label" for="ct-client">Cliente (opcional)</label>
+          <input id="ct-client" type="text" autocomplete="off" placeholder="Nombre"></div>
+        <p class="err" id="ct-err" role="alert"></p>
+        <div class="sheet-actions">
+          <button class="btn" type="button" id="ct-cancel">Cancelar</button>
+          <button class="btn btn-gold" type="submit">Guardar corte</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="backdrop" id="sheet2-bg" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sh2-title">
+      <h3 id="sh2-title">Nuevo turno</h3>
+      <div class="field" style="margin-bottom:16px"><span class="label">Barbero</span><div class="chips" id="ow-barbers" role="radiogroup" aria-label="Barbero"></div></div>
+      <div id="ow-form"></div>
+      <button class="btn btn-ghost btn-block" id="ow-cancel" type="button" style="margin-top:10px">Cancelar</button>
+    </div>
+  </div>
+
+  <div class="backdrop center" id="pay-bg" hidden>
+    <div class="sheet modal" role="dialog" aria-modal="true" aria-labelledby="pay-title" id="pay-box"></div>
+  </div>
+
+
+  <div class="backdrop center" id="rec-bg" hidden>
+    <form class="sheet modal form" id="rec-form" role="dialog" aria-modal="true" aria-labelledby="rec-title" novalidate>
+      <h2 class="title" id="rec-title">Elegí una contraseña nueva</h2>
+      <div class="field"><label class="label" for="rec-pass">Contraseña nueva</label><input id="rec-pass" type="password" autocomplete="new-password" placeholder="Mínimo 6 caracteres"></div>
+      <p class="err" id="rec-err" role="alert"></p>
+      <button class="btn btn-gold btn-block" type="submit">Guardar contraseña</button>
+    </form>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
