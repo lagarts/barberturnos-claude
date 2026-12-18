@@ -416,6 +416,16 @@ select.in { appearance: auto; }
 .logo-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .logo-acts label.btn { cursor: pointer; }
 
+.seg.s6 button { font-size: 12.5px; }
+.adm-fil .chip { min-height: 38px; padding: 0 12px; font-size: 14px; }
+.adm-row { display: flex; flex-direction: column; gap: 8px; }
+.adm-shop { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+.adm-mail { margin: 2px 0 0; overflow-wrap: anywhere; }
+.adm-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.adm-warn { color: var(--red); font-size: 14px; }
+.adm-del { background: var(--red); border-color: var(--red); color: #fff; }
+.adm-delb { color: var(--red); border-color: var(--red); }
+
 @media (prefers-reduced-motion: reduce) {
   .stage, .mirror, .tag, .toast { transition: none !important; }
 }
