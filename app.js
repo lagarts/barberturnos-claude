@@ -418,57 +418,6 @@
     mode = 'owner'; sel = -1; setLight(-1); show('v-auth');
   }
 
-  $('#btn-demo').onclick = () => {
-    if (sb) { db = loadLocal() || { users: {}, shops: {}, session: null }; migrate(); }
-    const email = 'demo@barberturnos.app';
-    if (!db.users[email]) {
-      db.users[email] = { shop: 'La Navaja', owner: 'Demo', salt: 'x', hash: '', demo: true, slug: 'demo-la-navaja', phone: '', address: '' };
-      db.shops[email] = newShop(['Mateo', 'Nico', 'Lucho']);
-    }
-    const du = db.users[email];   // la demo siempre arranca con el mes gratis completo
-    du.trialEnd = Date.now() + TRIAL_DAYS * DAY_MS; du.paidUntil = 0; du.payments = [];
-    const ds = db.shops[email];
-    if (!ds.commSeeded) { ds.barbers.forEach((b, i) => { b.commission = [40, 40, 30][i] || 40; }); ds.commSeeded = true; }
-    seedDemo(db.shops[email]);
-    seedHistory(db.shops[email]);
-    seedApptsDemo(db.shops[email]);
-    db.session = email; save(); enterOwner();
-  };
-  function seedDemo(s) {
-    const today = dayKey(new Date());
-    if (s.cuts.some(c => dayKey(new Date(c.ts)) === today)) return;
-    const now = new Date(), y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
-    const rows = {
-      b1: [[9,40,'corte','Tomás','efectivo'],[10,20,'cb','Gonzalo','transferencia'],[11,5,'corte','Sebastián','efectivo'],[12,10,'perfilado','Joaquín','tarjeta'],[15,0,'corte','Ramiro','transferencia'],[16,15,'cb','Federico','efectivo']],
-      b2: [[9,15,'cb','Agustín','tarjeta'],[10,0,'corte','Bruno','efectivo'],[10,50,'barba','Leandro','efectivo'],[11,40,'corte','Marcos','transferencia'],[14,30,'nino','Benjamín','efectivo']],
-      b3: [[9,30,'corte','Nahuel','efectivo'],[10,35,'corte','Iván','transferencia'],[13,20,'cb','Emiliano','tarjeta'],[15,45,'barba','Cristian','efectivo']]
-    };
-    Object.keys(rows).forEach(bid => rows[bid].forEach(r => {
-      const sv = svc(r[2]);
-      s.cuts.push({ id: uid(), b: bid, ts: new Date(y, m, d, r[0], r[1]).getTime(), service: sv.name, price: sv.price, method: r[4], client: r[3] });
-    }));
-  }
-  function seedApptsDemo(s) {
-    const today = dayKey(new Date());
-    if (s.appts.some(a => a.date >= today && a.status !== 'cancelado')) return;
-    const t1 = new Date(), t2 = new Date(); t2.setDate(t2.getDate() + 1);
-    const k1 = dayKey(t1), k2 = dayKey(t2);
-    const rows = [
-      ['b1', k1, 17 * 60 + 30, 'cb', 'Lautaro P.', '11 5555 0142', 'online'],
-      ['b1', k1, 19 * 60, 'corte', 'Mauro G.', '11 5555 0177', 'online'],
-      ['b2', k1, 17 * 60, 'corte', 'Dante R.', '11 5555 0113', 'dueño'],
-      ['b2', k1, 18 * 60 + 30, 'barba', 'Ciro M.', '11 5555 0188', 'online'],
-      ['b3', k1, 18 * 60, 'cb', 'Valentín S.', '11 5555 0165', 'online'],
-      ['b1', k2, 10 * 60, 'corte', 'Kevin A.', '11 5555 0121', 'online'],
-      ['b2', k2, 11 * 60, 'cb', 'Thiago L.', '11 5555 0199', 'online'],
-      ['b3', k2, 9 * 60 + 30, 'nino', 'Lucas B.', '11 5555 0130', 'dueño']
-    ];
-    rows.forEach(r => {
-      const sv = svc(r[3]);
-      s.appts.push({ id: uid(), b: r[0], date: r[1], start: r[2], dur: sv.dur, service: sv.name, price: sv.price, name: r[4], phone: r[5], status: 'pendiente', src: r[6] });
-    });
-  }
-
   document.addEventListener('click', e => {
     if (e.target.closest('.js-out')) {
       closePay(); signOut(); return;
@@ -710,7 +659,6 @@
     $('#st-total').textContent = fmt(sum(all));
     $('#st-count').textContent = all.length;
     $('#st-avg').textContent = fmt(all.length ? Math.round(sum(all) / all.length) : 0);
-    $('#demo-note').hidden = !user().demo;
     renderStageBlock();
   }
 
@@ -1341,15 +1289,12 @@
       '<div class="field"><label class="label" for="cf-slug">Nombre en el link de reservas</label><input class="in" id="cf-slug" type="text" maxlength="40" autocapitalize="none" value="' + esc(u.slug) + '">' +
       '<span class="fine" style="margin:0">Tu link termina en <b>#reservar-' + esc(u.slug) + '</b>. Si lo cambiás, el link anterior deja de funcionar.</span></div>' +
       '<p class="err" id="cf-err" role="alert"></p><button class="btn btn-gold btn-block" type="submit">Guardar datos</button></div></form>' +
-      (u.demo ? '<section class="card demo-box"><h3 class="sub-title">Herramientas de demo</h3><p class="fine">Solo se ven en la cuenta de ejemplo, para mostrar cómo se bloquea la cuenta.</p>' +
-        '<div class="acts2"><button class="btn btn-sm" data-demo="expire" type="button">Simular vencimiento</button><button class="btn btn-ghost btn-sm" data-demo="reset" type="button">Reiniciar mes gratis</button></div></section>' : '');
+      '';
   }
   $('#cf-body').addEventListener('click', e => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.logo === 'reset') { const u = user(); delete u.logo; save(); renderConfig(); toast('Logo restablecido'); return; }
     if (t.dataset.method) openPay({ step: 'checkout', method: t.dataset.method });
-    else if (t.dataset.demo === 'expire') { const u = user(); u.trialEnd = Date.now() - 1000; u.paidUntil = 0; save(); renderConfig(); gate(); }
-    else if (t.dataset.demo === 'reset') { const u = user(); u.trialEnd = Date.now() + TRIAL_DAYS * DAY_MS; u.paidUntil = 0; u.payments = []; save(); renderConfig(); toast('Mes gratis reiniciado'); }
   });
   $('#cf-body').addEventListener('change', e => {
     if (e.target.id !== 'cf-logo') return;
@@ -1521,27 +1466,6 @@
     renderReport();
   });
 
-  /* datos de ejemplo: más de un año de ventas para poder comparar */
-  function seedHistory(s) {
-    if (s.histSeeded) return;
-    let a = 20261213;
-    const rnd = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-    const pick = list => { let r = rnd() * 100, acc = 0; for (let i = 0; i < list.length; i++) { acc += list[i][1]; if (r < acc) return list[i][0]; } return list[0][0]; };
-    const SV = [['corte', 45], ['cb', 25], ['barba', 10], ['perfilado', 8], ['nino', 12]], MT = [['efectivo', 50], ['transferencia', 30], ['tarjeta', 20]];
-    const now = new Date(), DAYS_BACK = 420; let n = 0;
-    for (let i = DAYS_BACK; i >= 1; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), dow = d.getDay();
-      const trend = 1 + (DAYS_BACK - i) / DAYS_BACK * 0.35, season = 1 + 0.15 * Math.sin((d.getMonth() - 8) / 12 * 2 * Math.PI);
-      s.barbers.forEach((b, bi) => {
-        const q = Math.max(0, Math.round((2.2 + (dow === 6 ? 2.2 : dow === 5 ? 1.4 : dow === 0 ? -1.2 : 0.2) + rnd() * 2.6) * trend * season * (bi === 1 ? 1.15 : bi === 2 ? 0.9 : 1)));
-        for (let k = 0; k < q; k++) {
-          const sv = svc(pick(SV)), price = Math.max(500, Math.round(sv.price * (1 - 0.012 * (i / 30)) / 500) * 500);
-          s.cuts.push({ id: 'h' + (n++).toString(36), b: b.id, ts: new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9 + Math.floor(rnd() * 10), Math.floor(rnd() * 60)).getTime(), service: sv.name, price: price, method: pick(MT), client: '' });
-        }
-      });
-    }
-    s.histSeeded = true;
-  }
 
   /* ---------- arranque ---------- */
   new ResizeObserver(() => { stage.style.setProperty('--u', (stage.clientHeight * 1672 / 941 / 100) + 'px'); if (stageN) updateArrows(); }).observe(stage);
