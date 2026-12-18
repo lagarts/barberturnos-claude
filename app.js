@@ -170,7 +170,7 @@
   }
 
   /* ---------- pantallas ---------- */
-  const VIEWS = ['v-boot', 'v-auth', 'v-salon', 'v-agenda', 'v-report', 'v-panel', 'v-config', 'v-barber', 'v-book'];
+  const VIEWS = ['v-boot', 'v-auth', 'v-salon', 'v-agenda', 'v-report', 'v-panel', 'v-config', 'v-admin', 'v-barber', 'v-book'];
   function show(id) {
     VIEWS.forEach(v => { const n = $('#' + v); if (n) n.hidden = (v !== id); });
     window.scrollTo(0, 0);
@@ -304,10 +304,11 @@
   const snapOf = rows => { const o = {}; rows.forEach(r => { o[r.id] = JSON.stringify(r); }); return o; };
   const profRow = u => ({ shop: u.shop, owner: u.owner || '', phone: u.phone || '', address: u.address || '', slug: u.slug, logo: u.logo || null });
   function userOf(p, pays) {
-    return { shop: p.shop, owner: p.owner, demo: false, slug: p.slug, phone: p.phone || '', address: p.address || '', logo: p.logo || undefined,
+    return { shop: p.shop, owner: p.owner, demo: false, isAdmin: !!p.is_admin, lifetime: !!p.lifetime, slug: p.slug, phone: p.phone || '', address: p.address || '', logo: p.logo || undefined,
       trialEnd: p.trial_end ? Date.parse(p.trial_end) : 0, paidUntil: p.paid_until ? Date.parse(p.paid_until) : 0,
       payments: (pays || []).map(x => ({ ts: Number(x.ts), method: x.method, amount: x.amount })) };
   }
+  const subOf = r => r ? { status: r.status, next: r.next_payment_date ? Date.parse(r.next_payment_date) : 0 } : null;
   async function fetchAll(table) {
     let out = [], from = 0;
     for (;;) {
@@ -322,9 +323,11 @@
     const pr = await sb.from('profiles').select('*').eq('id', cloud.uid).maybeSingle();
     if (pr.error || !pr.data) throw (pr.error || new Error('Sin perfil'));
     const res = await Promise.all([fetchAll('barbers'), fetchAll('cuts'), fetchAll('appts'),
-      sb.from('payments').select('*').eq('user_id', cloud.uid).order('ts', { ascending: false }).limit(24)]);
+      sb.from('payments').select('*').eq('user_id', cloud.uid).order('ts', { ascending: false }).limit(24),
+      sb.from('subscriptions').select('*').eq('user_id', cloud.uid).maybeSingle()]);
     db = cdb; cdb.users = {}; cdb.shops = {};
     cdb.users[cloud.email] = userOf(pr.data, res[3].data);
+    cdb.users[cloud.email].sub = subOf(res[4] && res[4].data);
     const S = { barbers: res[0].sort((x, y) => x.pos - y.pos).map(fromRow.barbers), cuts: res[1].map(fromRow.cuts), appts: res[2].map(fromRow.appts) };
     cdb.shops[cloud.email] = S; cdb.session = cloud.email;
     migrate();
@@ -390,17 +393,20 @@
       else if (retry && cloud.uid) { clearTimeout(cloud.timer); cloud.timer = setTimeout(() => { cloud.timer = null; syncNow(); }, Math.min(30000, 3000 * cloud.failed)); }
     }
   }
-  async function refreshCloud() {
-    if (!cloud.uid || !cloud.snap || cloud.busy || cloud.timer || document.hidden) return;
+  async function refreshCloud(force) {
+    if (!cloud.uid || !cloud.snap || cloud.busy || cloud.timer || (document.hidden && !force)) return;
     if (!$('#sheet-bg').hidden || !$('#sheet2-bg').hidden) return;
     try {
       const res = await Promise.all([sb.from('profiles').select('*').eq('id', cloud.uid).maybeSingle(), fetchAll('appts'),
-        sb.from('payments').select('*').eq('user_id', cloud.uid).order('ts', { ascending: false }).limit(24)]);
+        sb.from('payments').select('*').eq('user_id', cloud.uid).order('ts', { ascending: false }).limit(24),
+        sb.from('subscriptions').select('*').eq('user_id', cloud.uid).maybeSingle()]);
       if (cloud.busy || cloud.timer || !cloud.uid || res[0].error || !res[0].data) return;
       const u = cdb.users[cloud.email], S = cdb.shops[cloud.email];
       let changed = false;
       const nu = userOf(res[0].data, res[2].data);
-      if (nu.trialEnd !== u.trialEnd || nu.paidUntil !== u.paidUntil || nu.payments.length !== u.payments.length) { u.trialEnd = nu.trialEnd; u.paidUntil = nu.paidUntil; u.payments = nu.payments; changed = true; }
+      if (nu.trialEnd !== u.trialEnd || nu.paidUntil !== u.paidUntil || nu.lifetime !== u.lifetime || nu.payments.length !== u.payments.length) { u.trialEnd = nu.trialEnd; u.paidUntil = nu.paidUntil; u.lifetime = nu.lifetime; u.payments = nu.payments; changed = true; }
+      const nsub = subOf(res[3] && res[3].data);
+      if (JSON.stringify(nsub) !== JSON.stringify(u.sub || null)) { u.sub = nsub; changed = true; }
       const na = res[1].map(fromRow.appts), ns = snapOf(toRows.appts({ appts: na })), os = cloud.snap.appts;
       const ks = Object.keys(ns);
       if (ks.length !== Object.keys(os).length || ks.some(k => ns[k] !== os[k])) { S.appts = na; cloud.snap.appts = ns; changed = true; }
@@ -630,6 +636,7 @@
     else if (where === 'report') { show('v-report'); renderReport(); }
     else if (where === 'panel') { show('v-panel'); renderPanel(); }
     else if (where === 'config') { show('v-config'); renderConfig(); }
+    else if (where === 'admin' && isAdmin()) { adm.confirm = null; show('v-admin'); renderAdmin(); loadAdmin(); }
     else {
       if (!$('#slot-salon').contains($('#stageblock'))) { buildStage(); setLight(-1); sel = -1; }
       mountStage('#slot-salon'); show('v-salon'); renderSalon();
@@ -637,12 +644,17 @@
     gate();
   }
   const NAV = [['salon', 'Salón', 'Salón'], ['agenda', 'Agenda', 'Agenda'], ['report', 'Reporte', 'Reporte de ventas'], ['panel', 'Panel', 'Panel de barberos'], ['config', 'Config.', 'Configuración']];
+  const NAV_ADMIN = ['admin', 'Admin', 'Administrador del sistema'];
+  const isAdmin = () => isCloud() && !!(db.users[db.session] && db.users[db.session].isAdmin);
   function renderNav() {
     const today = dayKey(new Date());
     const n = shop().appts.filter(a => a.date === today && a.status === 'pendiente').length;
     $$('[data-nav]').forEach(nav => {
       const act = nav.closest('section').dataset.section;
-      nav.innerHTML = NAV.map(x => '<button type="button" data-go="' + x[0] + '" aria-label="' + x[2] + '"' + (x[0] === act ? ' aria-current="page"' : '') + '>' +
+      const items = isAdmin() ? NAV.concat([NAV_ADMIN]) : NAV;
+      nav.classList.toggle('s6', items.length > 5);
+      nav.style.gridTemplateColumns = 'repeat(' + items.length + ', 1fr)';
+      nav.innerHTML = items.map(x => '<button type="button" data-go="' + x[0] + '" aria-label="' + x[2] + '"' + (x[0] === act ? ' aria-current="page"' : '') + '>' +
         x[1] + (x[0] === 'agenda' && n ? '<span class="badge">' + n + '</span>' : '') + '</button>').join('');
     });
   }
@@ -1184,6 +1196,7 @@
 
   /* ---------- suscripción ---------- */
   function subState(u) {
+    if (u.lifetime) return { kind: 'lifetime', until: 0, days: 0 };
     const now = Date.now(), until = Math.max(u.trialEnd || 0, u.paidUntil || 0);
     if (now >= until) return { kind: 'expired', until: until };
     return { kind: (u.paidUntil || 0) > (u.trialEnd || 0) ? 'paid' : 'trial', until: until, days: Math.ceil((until - now) / DAY_MS) };
@@ -1206,14 +1219,61 @@
     payUI.open = false; $('#pay-bg').hidden = true;
     if (lastFocus && lastFocus.focus && document.contains(lastFocus)) lastFocus.focus();
   }
+  const mpLive = () => isCloud() && !!CFG.MP_ENABLED;
   function planHtml(k) {
-    const p = PLANS[k];
-    return '<div class="plan"><div class="price num">' + p.price + '<small>' + p.per + '</small></div><button class="btn btn-gold" data-method="' + k + '" type="button">Pagar con ' + p.name + '</button></div>';
+    const p = PLANS[k], auto = k === 'mp' && mpLive();
+    return '<div class="plan"><div class="price num">' + p.price + '<small>' + p.per + '</small></div><button class="btn btn-gold" data-method="' + k + '" type="button">' + (auto ? 'Suscribirme con ' : 'Pagar con ') + p.name + '</button></div>';
+  }
+  async function callApi(path) {
+    const ses = await sb.auth.getSession(), tok = ses.data && ses.data.session && ses.data.session.access_token;
+    const r = await fetch(path, { method: 'POST', headers: { Authorization: 'Bearer ' + tok } });
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    return { ok: r.ok, status: r.status, data: j };
+  }
+  async function startMp(btn) {
+    const err = $('#pay-err'); say(err, '');
+    setBusy(btn, true, 'Abriendo Mercado Pago…');
+    try {
+      const r = await callApi('/api/subscribe');
+      if (r.ok && r.data.init_point) { location.href = r.data.init_point; return; }
+      say(err, r.status === 409 ? 'Ya tenés una suscripción activa con cobro automático.' : 'No pudimos abrir Mercado Pago. Probá de nuevo en un momento.');
+    } catch (ex) { say(err, 'No pudimos conectarnos. Revisá tu internet y probá de nuevo.'); }
+    setBusy(btn, false);
+  }
+  let cancelAsk = false;
+  async function cancelMp(btn) {
+    if (!cancelAsk) { cancelAsk = true; btn.textContent = 'Tocá de nuevo para confirmar'; setTimeout(() => { cancelAsk = false; if (btn.isConnected) btn.textContent = 'Cancelar cobro automático'; }, 6000); return; }
+    cancelAsk = false; setBusy(btn, true, 'Cancelando…');
+    try {
+      const r = await callApi('/api/cancel');
+      if (r.ok) { toast('Cobro automático cancelado'); await refreshCloud(true); } else toast('No se pudo cancelar. Probá de nuevo.');
+    } catch (ex) { toast('No pudimos conectarnos. Probá de nuevo.'); }
+    refreshCurrent();
+  }
+  async function confirmReturn() {
+    toast('Estamos confirmando tu suscripción con Mercado Pago…');
+    for (let i = 0; i < 10; i++) {
+      await new Promise(r => setTimeout(r, 4000));
+      await refreshCloud(true);
+      const u = cloud.email && cdb.users[cloud.email];
+      if (u && u.sub && u.sub.status === 'authorized') { toast('¡Listo! Tu cobro automático está activo.'); refreshCurrent(); return; }
+    }
   }
   function renderPay() {
     const u = db.users[db.session], box = $('#pay-box');
     if (payUI.step === 'checkout') {
       const p = PLANS[payUI.method];
+      if (p === PLANS.mp && mpLive()) {
+        const st = subState(u), trial = st.kind === 'trial';
+        box.innerHTML = '<h2 class="title" id="pay-title">Suscripción con Mercado Pago</h2>' +
+          '<p>Monto: <b style="color:var(--fg)">' + p.price + ' ' + p.per + '</b>, descontado automáticamente cada mes.</p>' +
+          '<p class="fine" style="margin:0;border:1px solid var(--line);border-radius:10px;padding:10px 12px">' + (trial ? 'Hoy no pagás nada: el primer cobro es el <b>' + longDate(st.until) + '</b>, cuando termina tu mes gratis.' : 'Se cobra hoy y se renueva cada mes.') +
+          ' Podés cancelar cuando quieras desde Config.</p>' +
+          '<p class="err" id="pay-err" role="alert"></p>' +
+          '<button class="btn btn-gold btn-block" data-act="mp-sub" type="button">Continuar en Mercado Pago</button>' +
+          '<button class="btn btn-ghost btn-block" data-act="back" type="button">Volver</button>';
+        return;
+      }
       if (isCloud() && !CFG.DEMO_PAYMENTS) {
         box.innerHTML = '<h2 class="title" id="pay-title">Pagar con ' + p.name + '</h2>' +
           '<p>Monto: <b style="color:var(--fg)">' + p.price + ' ' + p.per + '</b></p>' +
@@ -1241,6 +1301,7 @@
     else if (t.dataset.act === 'back') { payUI.step = 'choose'; renderPay(); const f = $('#pay-box button'); if (f) f.focus(); }
     else if (t.dataset.act === 'close') closePay();
     else if (t.dataset.act === 'approve') approvePay();
+    else if (t.dataset.act === 'mp-sub') startMp(t);
   });
   $('#pay-bg').addEventListener('click', e => { if (e.target.id === 'pay-bg' && !payUI.locked) closePay(); });
   function approvePay() {
@@ -1258,19 +1319,101 @@
     else if (!$('#v-salon').hidden) renderSalon();
   }
 
+  /* ---------- administrador del sistema (solo la cuenta admin) ---------- */
+  let adm = { rows: null, confirm: null, filter: 'all', err: '', busy: false };
+  function admState(r) {
+    const now = Date.now(), t = Date.parse(r.trial_end) || 0, p = r.paid_until ? Date.parse(r.paid_until) : 0, until = Math.max(t, p);
+    if (r.lifetime) return { k: 'lifetime' };
+    if (now >= until) return { k: 'expired', until: until };
+    return { k: p > t ? 'paid' : 'trial', until: until, days: Math.ceil((until - now) / DAY_MS) };
+  }
+  const admErr = e => /forbidden|42501/i.test((e && (e.message || e.code)) || '') ? 'Esta cuenta no es administradora.' : 'No se pudo completar. Revisá la conexión y probá de nuevo.';
+  async function loadAdmin() {
+    adm.err = ''; adm.busy = true; renderAdmin();
+    try {
+      const r = await sb.rpc('admin_list');
+      if (r.error) throw r.error;
+      adm.rows = r.data || [];
+    } catch (e) { adm.err = admErr(e); }
+    adm.busy = false; renderAdmin();
+  }
+  function renderAdmin() {
+    renderHeader();
+    const body = $('#ad-body'); if (!body) return;
+    const rows = (adm.rows || []).map(r => Object.assign({ st: admState(r) }, r));
+    const cnt = { all: rows.length, trial: 0, paid: 0, expired: 0, lifetime: 0 };
+    rows.forEach(r => { cnt[r.st.k]++; });
+    const FIL = [['all', 'Todas'], ['trial', 'En prueba'], ['paid', 'Pagas'], ['expired', 'Vencidas'], ['lifetime', 'De por vida']];
+    const list = rows.filter(r => adm.filter === 'all' || r.st.k === adm.filter);
+    let h = '<section class="card"><div class="hint-row" style="justify-content:space-between"><h2 class="title">Barberías registradas</h2>' +
+      '<button class="btn btn-ghost btn-sm" data-ad="reload" type="button"' + (adm.busy ? ' disabled' : '') + '>' + (adm.busy ? 'Cargando…' : 'Actualizar') + '</button></div>' +
+      '<div class="chips adm-fil">' + FIL.map(f => '<button class="chip" type="button" data-ad="filter" data-f="' + f[0] + '" aria-pressed="' + (adm.filter === f[0]) + '">' + f[1] + ' <b class="num">' + cnt[f[0]] + '</b></button>').join('') + '</div></section>';
+    if (adm.err) h += '<p class="fine" style="color:var(--red)">' + esc(adm.err) + '</p>';
+    if (!adm.rows && !adm.err) h += '<p class="pick-empty">Cargando…</p>';
+    else if (adm.rows && !list.length) h += '<p class="pick-empty">No hay barberías en esta lista.</p>';
+    h += list.map(r => {
+      const st = r.st, me = r.is_admin;
+      const pill = st.k === 'lifetime' ? '<span class="pill ok">De por vida</span>' : st.k === 'paid' ? '<span class="pill ok">Pagó</span>' : st.k === 'trial' ? '<span class="pill new">Mes gratis</span>' : '<span class="pill bad">Vencida</span>';
+      const line = st.k === 'lifetime' ? 'Gratis de por vida'
+        : st.k === 'paid' ? 'Mes pagado. Activa hasta el ' + longDate(st.until) + ' (' + st.days + (st.days === 1 ? ' día' : ' días') + ')'
+        : st.k === 'trial' ? 'Le quedan ' + st.days + (st.days === 1 ? ' día' : ' días') + ' gratis (hasta el ' + longDate(st.until) + ')'
+        : 'Venció el ' + longDate(st.until) + '. Sin pagar';
+      const auto = r.sub_status === 'authorized' ? ' · cobro automático activo' : '';
+      let acts = '';
+      if (me) acts = '<span class="fine">Tu cuenta</span>';
+      else if (adm.confirm === r.id) acts = '<span class="adm-warn">¿Eliminar "' + esc(r.shop) + '" y todos sus datos? No se puede deshacer.</span>' +
+        '<div class="adm-acts"><button class="btn btn-sm adm-del" data-ad="yes" data-id="' + r.id + '" type="button">Sí, eliminar</button><button class="btn btn-ghost btn-sm" data-ad="no" type="button">No</button></div>';
+      else acts = '<div class="adm-acts"><button class="btn btn-sm' + (r.lifetime ? ' btn-ghost' : ' btn-gold') + '" data-ad="life" data-id="' + r.id + '" data-val="' + (r.lifetime ? '0' : '1') + '" type="button">' + (r.lifetime ? 'Quitar gratis de por vida' : 'Dar gratis de por vida') + '</button>' +
+        '<button class="btn btn-ghost btn-sm adm-delb" data-ad="del" data-id="' + r.id + '" type="button">Eliminar cuenta</button></div>';
+      return '<article class="card adm-row"><div class="hint-row" style="justify-content:space-between;align-items:flex-start"><div style="min-width:0"><h3 class="adm-shop">' + esc(r.shop) + '</h3>' +
+        '<p class="fine adm-mail">' + esc(r.email) + (r.owner ? ' · ' + esc(r.owner) : '') + (r.phone ? ' · ' + esc(r.phone) : '') + '</p></div>' + pill + '</div>' +
+        '<p>' + esc(line) + '</p><p class="fine">Se registró el ' + longDate(Date.parse(r.created_at)) + esc(auto) + '</p>' + acts + '</article>';
+    }).join('');
+    body.innerHTML = h;
+  }
+  $('#ad-body').addEventListener('click', async e => {
+    const t = e.target.closest('[data-ad]'); if (!t || t.disabled) return;
+    const a = t.dataset.ad, id = t.dataset.id;
+    if (a === 'filter') { adm.filter = t.dataset.f; adm.confirm = null; renderAdmin(); }
+    else if (a === 'reload') loadAdmin();
+    else if (a === 'del') { adm.confirm = id; renderAdmin(); }
+    else if (a === 'no') { adm.confirm = null; renderAdmin(); }
+    else if (a === 'life' || a === 'yes') {
+      t.disabled = true;
+      try {
+        const r = a === 'life' ? await sb.rpc('admin_set_lifetime', { uid: id, val: t.dataset.val === '1' }) : await sb.rpc('admin_delete_user', { uid: id });
+        if (r.error) throw r.error;
+        toast(a === 'yes' ? 'Cuenta eliminada' : t.dataset.val === '1' ? 'Ahora es gratis de por vida' : 'Ya no es gratis de por vida');
+        adm.confirm = null; loadAdmin();
+      } catch (ex) { t.disabled = false; toast(admErr(ex)); }
+    }
+  });
+
   /* ---------- configuración ---------- */
   function renderConfig() {
     renderHeader();
     const u = user(), st = subState(u);
-    const pill = st.kind === 'trial' ? '<span class="pill new">Mes gratis</span>' : st.kind === 'paid' ? '<span class="pill ok">Activa</span>' : '<span class="pill bad">Vencida</span>';
-    const line = st.kind === 'trial' ? 'Te quedan ' + st.days + (st.days === 1 ? ' día' : ' días') + ' de prueba gratis. Vence el ' + longDate(st.until) + '.'
+    const pill = st.kind === 'lifetime' ? '<span class="pill ok">De por vida</span>' : st.kind === 'trial' ? '<span class="pill new">Mes gratis</span>' : st.kind === 'paid' ? '<span class="pill ok">Activa</span>' : '<span class="pill bad">Vencida</span>';
+    const line = st.kind === 'lifetime' ? 'Tu cuenta es gratis de por vida. No tenés que pagar nada.' : st.kind === 'trial' ? 'Te quedan ' + st.days + (st.days === 1 ? ' día' : ' días') + ' de prueba gratis. Vence el ' + longDate(st.until) + '.'
       : st.kind === 'paid' ? 'Suscripción activa hasta el ' + longDate(st.until) + ' (' + st.days + (st.days === 1 ? ' día' : ' días') + ').'
       : 'La suscripción venció. La cuenta está bloqueada hasta que pagues.';
     const pays = (u.payments || []).slice(0, 5);
-    const email = db.session;
+    const email = db.session, sub = isCloud() ? u.sub : null;
+    let autoHtml = '', plansHtml = '<div class="plans" style="margin-top:6px">' + planHtml('mp') + planHtml('paypal') + '</div>';
+    if (st.kind === 'lifetime') {
+      plansHtml = '';
+    } else if (sub && sub.status === 'authorized') {
+      autoHtml = '<p class="fine" style="margin:0;border:1px solid var(--line);border-radius:10px;padding:10px 12px">Cobro automático con Mercado Pago <b>activo</b>' + (sub.next ? '. Próximo cobro: <b>' + longDate(sub.next) + '</b>' : '') + '.</p>' +
+        '<button class="btn btn-ghost btn-sm" data-act="mp-cancel" type="button" style="align-self:flex-start;margin-top:8px">Cancelar cobro automático</button>';
+      plansHtml = '';
+    } else if (sub && sub.status === 'pending') {
+      autoHtml = '<p class="fine" style="margin:0">Tenés una suscripción de Mercado Pago sin terminar. Si ya la confirmaste, se activa sola en unos minutos.</p>';
+    } else if (sub && (sub.status === 'cancelled' || sub.status === 'paused')) {
+      autoHtml = '<p class="fine" style="margin:0">El cobro automático está ' + (sub.status === 'paused' ? 'pausado' : 'cancelado') + '. Tu cuenta sigue activa hasta el ' + longDate(st.until) + '.</p>';
+    }
     $('#cf-body').innerHTML =
       '<section class="card sub-state"><div class="hint-row" style="justify-content:space-between"><h2 class="title">Suscripción</h2>' + pill + '</div>' +
-      '<p>' + line + '</p><div class="plans" style="margin-top:6px">' + planHtml('mp') + planHtml('paypal') + '</div>' +
+      '<p>' + line + '</p>' + autoHtml + plansHtml +
       '<p class="fine">El primer mes es gratis. Si no se paga al vencer, la cuenta se bloquea y tus clientes no pueden sacar turnos online. Tus datos no se borran.</p>' +
       (pays.length ? '<h3 class="sub-title" style="margin-top:6px">Pagos</h3><ul class="pay-list">' + pays.map(p => '<li><span>' + longDate(p.ts) + ' · ' + esc(p.method) + '</span><b class="num">' + esc(p.amount) + '</b></li>').join('') + '</ul>' : '') +
       '</section>' +
@@ -1295,6 +1438,7 @@
     const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.logo === 'reset') { const u = user(); delete u.logo; save(); renderConfig(); toast('Logo restablecido'); return; }
     if (t.dataset.method) openPay({ step: 'checkout', method: t.dataset.method });
+    else if (t.dataset.act === 'mp-cancel') cancelMp(t);
   });
   $('#cf-body').addEventListener('change', e => {
     if (e.target.id !== 'cf-logo') return;
@@ -1481,5 +1625,10 @@
       } catch (e) { stopCloud(); toast('No pudimos cargar tus datos. Revisá tu conexión e ingresá de nuevo.'); }
     }
     route();
+    if (sb && cloud.uid && /[?&]pago=/.test(location.search)) {
+      try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+      confirmReturn();
+    }
   })();
 })();
+
